@@ -1,17 +1,49 @@
 package com.example.volkswagengrouparchive.ui
 
-import androidx.lifecycle.ViewModel
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import com.example.volkswagengrouparchive.data.VehicleDataSource
-import com.example.volkswagengrouparchive.data.BrandDataSource
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.volkswagengrouparchive.data.AppContainer
+import com.example.volkswagengrouparchive.data.Brand
+import com.example.volkswagengrouparchive.data.CatalogRepository
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 
-class GroupViewModel : ViewModel() {
-    val selectedBrandVehicles
-        get() = VehicleDataSource.vehicles.filter { vehicle ->
-            vehicle.brandId == selectedBrandId
+class GroupViewModel(private val repository: CatalogRepository) : ViewModel() {
+    var catalogState by mutableStateOf<CatalogState>(CatalogState.Loading)
+        private set
+
+    init {
+        loadCatalog()
+    }
+
+    fun retry() {
+        if (catalogState == CatalogState.Error) {
+            loadCatalog()
         }
+    }
+
+    private fun loadCatalog() {
+        catalogState = CatalogState.Loading
+        viewModelScope.launch {
+            catalogState = try {
+                CatalogState.Success(repository.getBrands())
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                CatalogState.Error
+            }
+        }
+    }
+
+    val selectedBrandVehicles
+        get() = (catalogState as? CatalogState.Success)?.brands
+            ?.find { it.id == selectedBrandId }?.vehicles.orEmpty()
+
     var selectedBrandId by mutableStateOf<String?>(null)
         private set
 
@@ -26,7 +58,7 @@ class GroupViewModel : ViewModel() {
     }
 
     val selectedVehicle
-        get() = VehicleDataSource.vehicles.find { vehicle ->
+        get() = selectedBrandVehicles.find { vehicle ->
             vehicle.id == selectedVehicleId
         }
 
@@ -41,5 +73,15 @@ class GroupViewModel : ViewModel() {
         }
     }
 
-    val brands = BrandDataSource.brands
+    companion object {
+        val Factory = viewModelFactory {
+            initializer { GroupViewModel(AppContainer.catalogRepository) }
+        }
+    }
+}
+
+sealed interface CatalogState {
+    data object Loading : CatalogState
+    data class Success(val brands: List<Brand>) : CatalogState
+    data object Error : CatalogState
 }

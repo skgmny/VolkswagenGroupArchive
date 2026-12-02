@@ -1,7 +1,7 @@
 package com.example.volkswagengrouparchive.ui
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -17,7 +17,9 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.StarBorder
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -39,8 +41,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import coil.compose.AsyncImage
 import com.example.volkswagengrouparchive.R
-import com.example.volkswagengrouparchive.data.BrandDataSource
 import com.example.volkswagengrouparchive.data.Vehicle
 import com.example.volkswagengrouparchive.ui.theme.VolkswagenGroupArchiveTheme
 import com.example.volkswagengrouparchive.data.Brand
@@ -56,36 +58,10 @@ fun GroupTopAppBarPreview() {
     }
 }
 
-//@Preview(showBackground = true)
-//@Composable
-//fun BrandListScreenPreview() {
-//    VolkswagenGroupArchiveTheme {
-//        BrandListScreen( onBrandClick = {}
-//        )
-//    }
-//}
-
-@Preview(showBackground = true)
-@Composable
-fun VehicleCardPreview() {
-    VolkswagenGroupArchiveTheme {
-        VehicleCard(
-            imageRes = R.drawable.lamborghini_revuelto,
-            nameRes = R.string.vehicle_revuelto_name,
-            descriptionRes = R.string.vehicle_revuelto_description,
-            specsRes = R.string.vehicle_revuelto_specs,
-            isFavorite = true,
-            onFavoriteClick = {},
-            onClick = {},
-        )
-    }
-}
-
-
 //시작//
 @Composable
 fun VolkswagenGroupApp(
-    groupViewModel: GroupViewModel = viewModel()
+    groupViewModel: GroupViewModel = viewModel(factory = GroupViewModel.Factory)
 ) {
     val navController = rememberNavController()
 
@@ -111,13 +87,32 @@ fun VolkswagenGroupApp(
                 modifier = Modifier.padding(innerPadding),
                 builder = {
                     composable(route = "brands") {
-                        BrandListScreen(
-                            brands = groupViewModel.brands,
-                            onBrandClick = { brandId ->
-                                groupViewModel.selectBrand(brandId)
-                                navController.navigate("vehicles")
+                        when (val state = groupViewModel.catalogState) {
+                            CatalogState.Loading -> Box(
+                                modifier = Modifier.fillMaxSize(),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                CircularProgressIndicator()
                             }
-                        )
+                            CatalogState.Error -> Box(
+                                modifier = Modifier.fillMaxSize(),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text(stringResource(R.string.catalog_load_error))
+                                    Button(onClick = groupViewModel::retry) {
+                                        Text(stringResource(R.string.catalog_retry))
+                                    }
+                                }
+                            }
+                            is CatalogState.Success -> BrandListScreen(
+                                brands = state.brands,
+                                onBrandClick = { brandId ->
+                                    groupViewModel.selectBrand(brandId)
+                                    navController.navigate("vehicles")
+                                }
+                            )
+                        }
                     }
 
                     composable(route = "vehicles") {
@@ -212,9 +207,9 @@ fun BrandListScreen(
         content ={
             items(brands) { brand ->
                 BrandCard(
-                    imageRes = brand.imageRes,
-                    nameRes = brand.nameRes,
-                    sloganRes = brand.sloganRes,
+                    imageUrl = brand.imageUrl,
+                    name = brand.name,
+                    slogan = brand.slogan,
                     onClick = {
                         onBrandClick(brand.id)
                     }
@@ -228,9 +223,9 @@ fun BrandListScreen(
 @Composable
 fun BrandCard(
     modifier: Modifier = Modifier,
-    imageRes: Int,
-    nameRes: Int,
-    sloganRes: Int,
+    imageUrl: String,
+    name: String,
+    slogan: String,
     onClick: () -> Unit
 ) {
     Card(
@@ -246,9 +241,12 @@ fun BrandCard(
                 ),
                 verticalAlignment = Alignment.CenterVertically
             ){
-                Image(
-                    painter = painterResource(imageRes),
-                    contentDescription = stringResource(nameRes),
+                AsyncImage(
+                    model = imageUrl,
+                    placeholder = painterResource(R.drawable.catalog_image_placeholder),
+                    error = painterResource(R.drawable.catalog_image_error),
+                    contentDescription = name,
+                    contentScale = ContentScale.Fit,
                     modifier = Modifier.size(
                         dimensionResource(R.dimen.brand_image_size)
                     )
@@ -260,11 +258,11 @@ fun BrandCard(
                     )
                 ){
                     Text(
-                        text = stringResource(nameRes),
+                        text = name,
                         style = MaterialTheme.typography.titleMedium
                     )
                     Text(
-                        text = stringResource(sloganRes),
+                        text = slogan,
                         style = MaterialTheme.typography.bodyMedium
                     )
                 }
@@ -289,10 +287,10 @@ fun VehicleListScreen(
                     modifier = Modifier.padding(
                         bottom = dimensionResource(R.dimen.vehicle_card_bottom_spacing)
                     ),
-                    imageRes = vehicle.imageRes,
-                    nameRes = vehicle.nameRes,
-                    descriptionRes = vehicle.descriptionRes,
-                    specsRes = vehicle.specsRes,
+                    imageUrl = vehicle.imageUrl,
+                    name = vehicle.name,
+                    description = vehicle.description,
+                    specs = vehicle.specs,
                     isFavorite = vehicle.id in favoriteVehicleIds,
                     onFavoriteClick = {
                         onFavoriteClick(vehicle.id)
@@ -309,10 +307,10 @@ fun VehicleListScreen(
 @Composable
 fun VehicleCard(
     modifier: Modifier = Modifier,
-    imageRes: Int,
-    nameRes: Int,
-    descriptionRes: Int,
-    specsRes: Int,
+    imageUrl: String,
+    name: String,
+    description: String,
+    specs: String,
     isFavorite: Boolean,
     onClick: () -> Unit,
     onFavoriteClick: () -> Unit
@@ -322,9 +320,11 @@ fun VehicleCard(
         modifier = modifier.fillMaxWidth(),
         content = {
             Column {
-                Image(
-                    painter = painterResource(imageRes),
-                    contentDescription = stringResource(nameRes),
+                AsyncImage(
+                    model = imageUrl,
+                    placeholder = painterResource(R.drawable.catalog_image_placeholder),
+                    error = painterResource(R.drawable.catalog_image_error),
+                    contentDescription = name,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(
@@ -347,12 +347,12 @@ fun VehicleCard(
                             modifier = Modifier.weight(1f)
                         ) {
                             Text(
-                                text = stringResource(nameRes),
+                                text = name,
                                 style = MaterialTheme.typography.titleMedium
                             )
 
                             Text(
-                                text = stringResource(descriptionRes),
+                                text = description,
                                 style = MaterialTheme.typography.bodyMedium
                             )
                         }
@@ -364,7 +364,7 @@ fun VehicleCard(
                     }
 
                     Text(
-                        text = stringResource(specsRes),
+                        text = specs,
                         style = MaterialTheme.typography.bodyMedium,
                         fontFamily = FontFamily(
                             Font(R.font.orbitron)
@@ -431,10 +431,10 @@ fun VehicleDetailScreen(
             }
             item {
                 VehicleCard(
-                    imageRes = vehicle.imageRes,
-                    nameRes = vehicle.nameRes,
-                    descriptionRes = vehicle.descriptionRes,
-                    specsRes = vehicle.specsRes,
+                    imageUrl = vehicle.imageUrl,
+                    name = vehicle.name,
+                    description = vehicle.description,
+                    specs = vehicle.specs,
                     isFavorite = isFavorite,
                     onFavoriteClick = onFavoriteClick,
                     onClick = {}
@@ -442,7 +442,7 @@ fun VehicleDetailScreen(
             }
             item {
                 Text(
-                    text = stringResource(vehicle.detailRes),
+                    text = vehicle.detail,
                     style = MaterialTheme.typography.bodyLarge,
                     fontFamily = FontFamily(
                         Font(R.font.songmyung_regular)
